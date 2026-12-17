@@ -42,8 +42,11 @@ def run_repeatability(
     """Compare repeated requests using text or generated token IDs.
 
     The first successful response is the baseline.
-    Missing token IDs make token comparison inconclusive.
-    Request failures preserve the existing inconclusive behavior.
+    Finish reasons must match exactly in both modes, including availability
+    (None matches only None). Matching reasons do not certify successful completion.
+    Observed mismatches take precedence over missing tokens or request failures.
+    Without a mismatch, insufficient evidence remains inconclusive; errors and
+    completed counts describe collection completeness independently of the verdict.
     """
     if isinstance(repeats, bool) or not isinstance(repeats, int):
         raise ValueError("repeats must be an integer")
@@ -65,7 +68,7 @@ def run_repeatability(
             )
         except (InferenceTransportError, InferenceResponseError) as exc:
             return RepeatabilityResult(
-                verdict="INCONCLUSIVE",
+                verdict="FAIL" if mismatches else "INCONCLUSIVE",
                 requested=repeats,
                 completed=len(observations),
                 observations=tuple(observations),
@@ -77,14 +80,15 @@ def run_repeatability(
             baseline = observations[0]
 
             if comparison_mode == "text":
-                if observation.text != baseline.text:
-                    mismatches.append(index)
+                output_differs = observation.text != baseline.text
+            else:
+                output_differs = (
+                    baseline.token_ids is not None
+                    and observation.token_ids is not None
+                    and observation.token_ids != baseline.token_ids
+                )
 
-            elif (
-                baseline.token_ids is not None
-                and observation.token_ids is not None
-                and observation.token_ids != baseline.token_ids
-            ):
+            if output_differs or observation.finish_reason != baseline.finish_reason:
                 mismatches.append(index)
 
         observations.append(observation)
@@ -98,7 +102,7 @@ def run_repeatability(
 
         if missing:
             return RepeatabilityResult(
-                verdict="INCONCLUSIVE",
+                verdict="FAIL" if mismatches else "INCONCLUSIVE",
                 requested=repeats,
                 completed=len(observations),
                 observations=tuple(observations),

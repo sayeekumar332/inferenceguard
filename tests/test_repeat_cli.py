@@ -13,6 +13,16 @@ from inferenceguard.http_client import InferenceObservation, InferenceTransportE
     [
         (["A", "A", "A"], "PASS", 0),
         (["A", "B", "B"], "FAIL", 1),
+        (["A", "B", InferenceTransportError("unavailable")], "FAIL", 1),
+        (
+            [
+                InferenceObservation("A", "stop"),
+                InferenceObservation("A", "length"),
+                InferenceTransportError("unavailable"),
+            ],
+            "FAIL",
+            1,
+        ),
         (["A", InferenceTransportError("unavailable")], "INCONCLUSIVE", 2),
     ],
 )
@@ -30,6 +40,8 @@ def test_repeat_cli_verdicts(monkeypatch, tmp_path, responses, expected_verdict,
             response = next(self.responses)
             if isinstance(response, Exception):
                 raise response
+            if isinstance(response, InferenceObservation):
+                return response
             return InferenceObservation(text=response, finish_reason="stop")
 
     monkeypatch.setattr(cli, "HttpInferenceClient", StubClient)
@@ -53,6 +65,9 @@ def test_repeat_cli_verdicts(monkeypatch, tmp_path, responses, expected_verdict,
 
     report = json.loads(output.read_text(encoding="utf-8"))
     assert report["verdict"] == expected_verdict
+    if expected_verdict == "FAIL" and isinstance(responses[-1], Exception):
+        assert report["mismatch_indices"] == [1]
+        assert report["error"] == "Request 3: InferenceTransportError"
     assert report["requested"] == 3
     assert report["completed"] == sum(not isinstance(response, Exception) for response in responses)
     assert len(requests) == min(len(responses), 3)

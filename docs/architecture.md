@@ -27,8 +27,10 @@ User-configured `/v1/completions` endpoint â†’ `HttpInferenceClient.generate` â†
 - Issues sequential non-streaming requests using temperature 0.
 - Supports `--comparison-mode text` (default) and `--comparison-mode tokens`.
 - In **token mode**, sends `return_token_ids: true`, validates genuine nonnegative integer token IDs in the `choices[0].token_ids` response field, and compares sequences against the first completed response. The capability depends on server compatibility.
-- Does **not** infer missing token IDs by retokenizing response text. Missing token observations produce `INCONCLUSIVE`.
-- Reports zero-based request mismatch indices. Transport, invalid-response, or required-evidence failures can result in `INCONCLUSIVE`.
+- Does **not** infer missing token IDs by retokenizing response text. Missing token observations produce `INCONCLUSIVE` unless a regression has already been observed.
+- Compares finish reasons exactly in both modes, independently of text/token equality. A changed reason or changed availability (`null` versus a string) is a regression. Two `null` reasons match, as do two `length` reasons: this checks repeatability, not successful termination.
+- Reports zero-based request mismatch indices, with each divergent request listed once.
+- An observed output or finish-reason mismatch yields `FAIL`, even if another request fails or token evidence is missing. The report retains `error`, `completed`, and observations to distinguish incomplete collection from the regression verdict. Without an observed mismatch, transport, invalid-response, or missing-token evidence yields `INCONCLUSIVE`.
 - Emits JSON for HTTP runs; HTML output remains specific to offline `compare`.
 
 ### 2.3 Optional prefix-cache observation: `--observe-prefix-cache`

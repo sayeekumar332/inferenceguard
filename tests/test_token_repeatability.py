@@ -114,3 +114,25 @@ def test_invalid_comparison_mode_rejected(mode):
             prompt="test-prompt",
             comparison_mode=mode,
         )
+
+
+@pytest.mark.parametrize("missing_first", [False, True])
+def test_token_regression_survives_missing_evidence(missing_first):
+    items = [observation("A", (10,)), observation("A", (20,))]
+    items.insert(1 if missing_first else 2, observation("A"))
+    result = run_tokens(*items)
+    assert result.verdict == "FAIL"
+    assert result.completed == 3
+    assert result.mismatch_indices == ((2,) if missing_first else (1,))
+    assert result.error == f"Token IDs unavailable for requests: {[2 if missing_first else 3]}"
+
+
+def test_finish_reason_regression_with_missing_baseline_tokens():
+    result = run_tokens(
+        InferenceObservation("A", "stop"),
+        InferenceObservation("A", "length", (10,)),
+        InferenceObservation("A", "stop", (10,)),
+    )
+    assert result.verdict == "FAIL"
+    assert result.mismatch_indices == (1,)
+    assert result.error == "Token IDs unavailable for requests: [1]"
