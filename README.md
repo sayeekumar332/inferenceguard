@@ -16,7 +16,8 @@ It helps inference engineers compare outputs across model versions and serving c
 | Token-level comparison | Generated token-ID identity and mismatch detection |
 | Log-probability comparison | Optional per-token comparison with configurable absolute tolerance |
 | Live HTTP repeatability | Sequential repeated calls to OpenAI-compatible `/v1/completions` endpoints |
-| Response comparison modes | `text` or `tokens`; genuine token IDs required for token comparison |
+| Response comparison modes | `text` or `tokens`; finish-reason equality in both modes; genuine token IDs required for token comparison |
+| Regression verdict preservation | Observed mismatches remain `FAIL` if later requests fail or token evidence is missing |
 | Prefix-cache observability | Optional `--observe-prefix-cache`, reading vLLM Prometheus `/metrics` counters around requests |
 | Evidence | Machine-readable JSON reports; optional offline HTML report |
 | Customer demonstrations | Three locally reproducible scenarios using simulated HTTP completion responses |
@@ -30,8 +31,19 @@ It helps inference engineers compare outputs across model versions and serving c
 | `PASS` | `0` | Selected inference comparisons passed |
 | `FAIL` | `1` | A selected comparison invariant was violated |
 | `INCOMPATIBLE` | `2` | Offline evidence or metadata cannot be defensibly compared |
-| `INCONCLUSIVE` | `2` | Repeatability evidence was incomplete or unavailable |
+| `INCONCLUSIVE` | `2` | Repeatability evidence was incomplete or unavailable, with no observed mismatch |
 | Input/execution error | `2` | Command or validation did not complete |
+
+For live `repeat` checks, **an observed regression takes precedence over incomplete evidence**. A text/token mismatch or a finish-reason difference produces `FAIL` (exit `1`), even if a later request fails or token IDs are missing elsewhere in the run. The JSON report retains `error`, `completed`, `requested`, observations, and zero-based `mismatch_indices` so consumers can assess collection completeness separately.
+
+Finish reasons are compared exactly against the first response in both modes. For example, `stop` versus `length`, or `null` versus `stop`, is a mismatch even when the compared outputs match. Matching `length` or `null` reasons satisfy the repeatability check; they do not establish successful completion.
+
+| Live-run example | Verdict | Report evidence |
+|---|---|---|
+| Matching outputs and finish reasons across all requests | `PASS` | No mismatches |
+| Request 2 differs; request 3 encounters a transport error | `FAIL` | Mismatch index `[1]`, `completed: 2`, and an error |
+| Matching outputs, but request 2 changes from `stop` to `length` | `FAIL` | Mismatch index `[1]` |
+| Token IDs are missing, with no observed output or finish-reason mismatch | `INCONCLUSIVE` | Missing-token error |
 
 **Important:** When cache observability is requested, it is a *separate result* within the JSON report. The `cache_observability.status` value can be `AVAILABLE`, `PARTIAL`, or `UNAVAILABLE`. An inference `PASS` can coexist with `UNAVAILABLE` cache metrics; automation that requires metrics must check this status independently.
 
@@ -72,7 +84,7 @@ inferenceguard repeat \
   --output reports/repeatability.json
 ```
 
-Repeated requests use temperature zero. InferenceGuard compares generated text against the first response and records mismatching request indices.
+Repeated requests use temperature zero. InferenceGuard compares generated text and finish reasons against the first response and records each mismatching request index once.
 
 ### 3. Live token-ID repeatability and prefix-cache observability
 
@@ -89,7 +101,7 @@ inferenceguard repeat \
   --output reports/token_cache_report.json
 ```
 
-In token mode the HTTP adapter requests and parses supported token-ID responses; token IDs must actually be supplied by the server. Not every OpenAI-compatible backend supports this. Missing token observations result in inconclusive token-level evidence rather than invented IDs.
+In token mode the HTTP adapter requests and parses supported token-ID responses; token IDs must actually be supplied by the server. Not every OpenAI-compatible backend supports this. Missing token observations produce `INCONCLUSIVE` when no mismatch has been observed. Any observed token-ID or finish-reason mismatch preserves `FAIL` despite missing evidence. InferenceGuard does not reconstruct missing IDs from response text.
 
 With `--observe-prefix-cache`, InferenceGuard also attempts to obtain cache-counter deltas from the server's Prometheus `/metrics` endpoint. Failure to read the metrics is recorded explicitly and does not silently change the inference comparison verdict.
 
