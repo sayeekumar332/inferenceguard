@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -27,10 +28,28 @@ def origin(endpoint: str) -> str:
     return f"{parsed.scheme}://{parsed.netloc}"
 
 
-def run_experiment(endpoints, *, model, prompt, max_tokens, timeout, metadata):
+def run_experiment(
+    endpoints,
+    *,
+    model,
+    prompt,
+    max_tokens,
+    timeout,
+    metadata,
+    include_logprobs=False,
+    logprob_tolerance=1e-3,
+):
     """Collect observations. Cache state and isolation are operator assertions."""
+    if (
+        not isinstance(logprob_tolerance, (int, float))
+        or isinstance(logprob_tolerance, bool)
+        or not math.isfinite(logprob_tolerance)
+        or logprob_tolerance < 0
+    ):
+        raise ValueError("logprob_tolerance must be finite and nonnegative")
+    options = {"include_logprobs": True} if include_logprobs else {}
     clients = {
-        name: HttpInferenceClient(url, timeout_seconds=timeout, include_token_ids=True)
+        name: HttpInferenceClient(url, timeout_seconds=timeout, include_token_ids=True, **options)
         for name, url in endpoints.items()
     }
     if len({origin(url) for url in endpoints.values()}) != 3:
@@ -60,6 +79,8 @@ def run_experiment(endpoints, *, model, prompt, max_tokens, timeout, metadata):
             entry["observation"] = asdict(
                 clients[server].generate(model=model, prompt=prompt, max_tokens=max_tokens)
             )
+            if not include_logprobs:
+                entry["observation"].pop("logprobs", None)
         except (InferenceTransportError, InferenceResponseError) as exc:
             entry["errors"].append(f"inference: {type(exc).__name__}")
         try:
@@ -95,6 +116,30 @@ def run_experiment(endpoints, *, model, prompt, max_tokens, timeout, metadata):
                 "tokens": tokens,
                 "finish_reason": "MATCH" if a["finish_reason"] == b["finish_reason"] else "DIFFER",
             }
+        if include_logprobs:
+            detail = {
+                "status": "UNAVAILABLE",
+                "first_difference_index": None,
+                "max_abs_delta": None,
+            }
+            if (
+                a is not None
+                and b is not None
+                and a["logprobs"] is not None
+                and b["logprobs"] is not None
+            ):
+                if a["token_ids"] != b["token_ids"]:
+                    detail["status"] = "NOT_COMPARABLE"
+                else:
+                    diffs = [abs(x - y) for x, y in zip(a["logprobs"], b["logprobs"], strict=True)]
+                    detail["max_abs_delta"] = max(diffs, default=0.0)
+                    detail["first_difference_index"] = next(
+                        (i for i, delta in enumerate(diffs) if delta > logprob_tolerance), None
+                    )
+                    detail["status"] = (
+                        "DIFFER" if detail["first_difference_index"] is not None else "MATCH"
+                    )
+            comparisons[label]["logprobs"] = detail
     conditions = []
     disabled_delta = by_label["disabled"]["cache_delta"]
     if disabled_delta is not None and disabled_delta["hits"] > 0:
@@ -111,10 +156,20 @@ def run_experiment(endpoints, *, model, prompt, max_tokens, timeout, metadata):
         for entry in observations
     ):
         conditions.append("One or more token observations are unavailable")
+    if include_logprobs and any(
+        entry["observation"] is None or entry["observation"]["logprobs"] is None
+        for entry in observations
+    ):
+        conditions.append("One or more log-probability observations are unavailable")
     # Disabled metrics are not required; the disabled setting is operator-attested.
     if conditions:
         verdict = "INCONCLUSIVE"
-    elif any("DIFFER" in values.values() for values in comparisons.values()):
+    elif any(
+        values["tokens"] == "DIFFER"
+        or values["finish_reason"] == "DIFFER"
+        or (include_logprobs and values["logprobs"]["status"] == "DIFFER")
+        for values in comparisons.values()
+    ):
         verdict = "FAIL"
     else:
         verdict = "PASS"
@@ -122,7 +177,13 @@ def run_experiment(endpoints, *, model, prompt, max_tokens, timeout, metadata):
         "schema_version": "1.0",
         "verdict": verdict,
         "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
-        "request": {"model": model, "temperature": 0, "max_tokens": max_tokens},
+        "request": {
+            "model": model,
+            "temperature": 0,
+            "max_tokens": max_tokens,
+            "logprobs_requested": include_logprobs,
+            "logprob_tolerance": logprob_tolerance if include_logprobs else None,
+        },
         "endpoints": endpoints,
         "environment": metadata,
         "observations": observations,
@@ -133,8 +194,13 @@ def run_experiment(endpoints, *, model, prompt, max_tokens, timeout, metadata):
             "and workload isolation are operator assertions.",
             "Metrics may be server-wide and cannot prove per-request attribution "
             "on a shared server.",
-            "Log probabilities are not collected; token matches do not establish "
-            "numerical identity.",
+            (
+                "Sampled-token log probabilities do not establish equality of full logits "
+                "or semantic correctness."
+                if include_logprobs
+                else "Log probabilities are not collected; token matches do not establish "
+                "numerical identity."
+            ),
         ],
     }
 
@@ -153,6 +219,10 @@ def main(argv=None):
     )
     parser.add_argument("--max-tokens", type=int, default=32)
     parser.add_argument("--timeout", type=float, default=30)
+    parser.add_argument(
+        "--logprobs", action="store_true", help="Require sampled-token log probabilities"
+    )
+    parser.add_argument("--logprob-tolerance", type=float, default=1e-3)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
@@ -174,6 +244,8 @@ def main(argv=None):
             max_tokens=args.max_tokens,
             timeout=args.timeout,
             metadata=metadata,
+            include_logprobs=args.logprobs,
+            logprob_tolerance=args.logprob_tolerance,
         )
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(

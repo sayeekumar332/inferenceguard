@@ -43,7 +43,14 @@ revisions and isolation are operator assertions, not verified automatically.
 Server-wide counters may include other traffic. Check backend metric semantics
 and versions before attributing a hit to a request.
 
-The experiment does not collect log probabilities and a token PASS does not
-prove identical numerical outputs. It does not reset caches, launch servers,
+Add `--logprobs --logprob-tolerance 0.001` to request and require sampled-token
+log probabilities from a compatible server. The report compares them only when
+both generated token-ID sequences match exactly, recording the maximum absolute
+delta and the first zero-based index exceeding the tolerance. Missing values
+make the experiment INCONCLUSIVE; differing token IDs make the numerical
+comparison NOT_COMPARABLE. A log-probability PASS covers sampled tokens, not
+all vocabulary logits, and does not establish numerical identity or semantic
+correctness. Server versions and log-probability semantics must be pinned and
+verified for a real experiment. It does not reset caches, launch servers,
 or authenticate metadata. This repository's automated tests simulate server
 responses and do not constitute GPU evidence.

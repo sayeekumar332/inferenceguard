@@ -123,7 +123,11 @@ inferenceguard compare --reference reports/baseline.json \
 
 Collection sends non-streaming temperature-zero requests and records exact UTF-8
 prompt SHA-256 fingerprints, generated token IDs, finish reasons, and user-supplied model and
-tokenizer revisions. It does not retain prompts or collect log probabilities.
+tokenizer revisions. It does not retain prompts. Add `--logprobs` to require
+sampled-token log probabilities from a compatible server; missing or malformed
+values cause collection to fail. Both runs must collect them for numerical
+comparison. The existing `compare --logprob-tolerance` sets the absolute
+tolerance for aligned token log probabilities.
 Missing token IDs or failed requests cause an error with no new run written.
 Revisions must identify the actual deployed artifacts; the server does not
 verify these labels. Both runs need identical model, tokenizer, revision and
