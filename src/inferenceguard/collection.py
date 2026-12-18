@@ -49,6 +49,7 @@ def collect_run(
     tokenizer: str,
     tokenizer_revision: str,
     max_tokens: int,
+    require_logprobs: bool = False,
 ) -> dict[str, Any]:
     """Collect genuine generated IDs; never return incomplete evidence."""
     metadata = {
@@ -90,13 +91,17 @@ def collect_run(
             ) from exc
         if observation.token_ids is None:
             raise ValidationError(f"Token IDs unavailable for case {case['id']!r}")
+        if require_logprobs and observation.logprobs is None:
+            raise ValidationError(f"Log probabilities unavailable for case {case['id']!r}")
         digest = hashlib.sha256(case["prompt"].encode("utf-8")).hexdigest()
         results.append(
             {
                 "id": case["id"],
                 "prompt_hash": "sha256:" + digest,
                 "tokens": list(observation.token_ids),
-                "logprobs": None,
+                "logprobs": list(observation.logprobs)
+                if observation.logprobs is not None
+                else None,
                 "finish_reason": observation.finish_reason,
             }
         )

@@ -23,6 +23,7 @@ class InferenceObservation:
     text: str
     finish_reason: str | None
     token_ids: tuple[int, ...] | None = None
+    logprobs: tuple[float, ...] | None = None
 
 
 class HttpInferenceClient:
@@ -36,6 +37,7 @@ class HttpInferenceClient:
         timeout_seconds: float = 30.0,
         *,
         include_token_ids: bool = False,
+        include_logprobs: bool = False,
     ) -> None:
         if not isinstance(endpoint, str):
             raise ValueError("endpoint must be a URL string")
@@ -73,7 +75,12 @@ class HttpInferenceClient:
         if not isinstance(include_token_ids, bool):
             raise ValueError("include_token_ids must be a boolean")
 
+        if not isinstance(include_logprobs, bool):
+            raise ValueError("include_logprobs must be a boolean")
+        if include_logprobs and not include_token_ids:
+            raise ValueError("logprob collection requires token IDs")
         self.include_token_ids = include_token_ids
+        self.include_logprobs = include_logprobs
 
     def generate(
         self,
@@ -98,6 +105,9 @@ class HttpInferenceClient:
 
         if self.include_token_ids:
             request_payload["return_token_ids"] = True
+
+        if self.include_logprobs:
+            request_payload["logprobs"] = 1
 
         payload = json.dumps(request_payload).encode("utf-8")
 
@@ -164,8 +174,29 @@ class HttpInferenceClient:
 
                 token_ids = tuple(raw_token_ids)
 
+        logprobs = None
+        if self.include_logprobs and choice.get("logprobs") is not None:
+            raw_logprobs = choice["logprobs"]
+            if not isinstance(raw_logprobs, dict):
+                raise InferenceResponseError("logprobs must be an object")
+            values = raw_logprobs.get("token_logprobs")
+            if values is not None:
+                if not isinstance(values, list):
+                    raise InferenceResponseError("token_logprobs must be a list")
+                if any(
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(value)
+                    for value in values
+                ):
+                    raise InferenceResponseError("token_logprobs must be finite numbers")
+                if token_ids is None or len(values) != len(token_ids):
+                    raise InferenceResponseError("token_logprobs require aligned token IDs")
+                logprobs = tuple(float(value) for value in values)
+
         return InferenceObservation(
             text=text,
             finish_reason=reason,
             token_ids=token_ids,
+            logprobs=logprobs,
         )

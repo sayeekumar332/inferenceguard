@@ -66,6 +66,9 @@ def main(argv: list[str] | None = None) -> int:
     collect.add_argument("--max-tokens", type=int, default=32)
     collect.add_argument("--timeout-seconds", type=float, default=30.0)
     collect.add_argument("--output", required=True, type=Path)
+    collect.add_argument(
+        "--logprobs", action="store_true", help="Require sampled-token log probabilities"
+    )
 
     p.add_argument("--reference", required=True, type=Path)
     p.add_argument("--candidate", required=True, type=Path)
@@ -83,8 +86,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "collect":
         try:
             cases = load_cases(args.cases)
+            client_options = {"include_logprobs": True} if args.logprobs else {}
             client = HttpInferenceClient(
-                args.endpoint, timeout_seconds=args.timeout_seconds, include_token_ids=True
+                args.endpoint,
+                timeout_seconds=args.timeout_seconds,
+                include_token_ids=True,
+                **client_options,
             )
             run = collect_run(
                 client,
@@ -94,6 +101,7 @@ def main(argv: list[str] | None = None) -> int:
                 tokenizer=args.tokenizer,
                 tokenizer_revision=args.tokenizer_revision,
                 max_tokens=args.max_tokens,
+                require_logprobs=args.logprobs,
             )
             encoded = json.dumps(run, ensure_ascii=False, separators=(",", ":")) + "\n"
             args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -142,6 +150,7 @@ def main(argv: list[str] | None = None) -> int:
             # Preserve backward compatibility with the existing
             # text-only JSON observation format.
             for observation in report["observations"]:
+                observation.pop("logprobs", None)
                 if observation["token_ids"] is None:
                     observation.pop("token_ids")
 
