@@ -134,6 +134,10 @@ but comparing a 1.0 run to a 1.1 run is INCOMPATIBLE because 1.0 lacks finish
 reasons. In 1.1, null finish reasons match each other but differ from a string;
 a matching reason does not prove successful completion.
 
+## Controlled cache experiment
+
+The [cache-control experiment guide](experiments/cache_control/README.md) describes how to compare independently cold, warm, and cache-disabled servers while retaining raw metrics and explicit evidence limitations.
+
 ## Real NVIDIA Tesla T4 verification
 
 InferenceGuard has been exercised against an actual GPU-backed vLLM server. The **newer managed-server experiment** used:
