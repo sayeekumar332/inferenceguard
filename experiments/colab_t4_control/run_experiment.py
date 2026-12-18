@@ -28,6 +28,21 @@ PROMPT = (
 ) * 12 + "Explain the importance of observing reproducible inference behavior."
 
 
+def wait_for_port(port: int = 8000, timeout: float = 30) -> None:
+    """Wait for a stopped server to release its port, permitting TIME_WAIT."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                probe.bind(("127.0.0.1", port))
+            return
+        except OSError as exc:
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"Port {port} is still in use after shutdown") from exc
+            time.sleep(0.5)
+
+
 class Servers:
     """Own at most one server process group, preserving per-start logs."""
 
@@ -58,11 +73,7 @@ class Servers:
                 raise RuntimeError("Cold server exited before the warm request")
             return
         self.close()
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-            try:
-                probe.bind(("127.0.0.1", 8000))
-            except OSError as exc:
-                raise RuntimeError("Port 8000 is already in use; stop the other server") from exc
+        wait_for_port()
         cache_flag = (
             "--no-enable-prefix-caching" if label == "disabled" else "--enable-prefix-caching"
         )

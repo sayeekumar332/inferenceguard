@@ -65,3 +65,30 @@ def test_warm_request_rejects_missing_server(tmp_path):
     manager = sequential.Servers(tmp_path)
     with pytest.raises(RuntimeError, match="exited"):
         manager.before("warm_a")
+
+
+def test_port_rebind_after_tcp_connection():
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        listener.listen()
+        with socket.create_connection(("127.0.0.1", port)) as client:
+            conn, _ = listener.accept()
+            with conn:
+                conn.shutdown(socket.SHUT_WR)
+                client.recv(1)
+    sequential.wait_for_port(port, timeout=0)
+
+
+def test_active_listener_is_not_reused():
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        with pytest.raises(RuntimeError, match="still in use"):
+            sequential.wait_for_port(listener.getsockname()[1], timeout=0)
