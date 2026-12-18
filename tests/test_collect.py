@@ -76,6 +76,8 @@ def test_collect_http_and_compare(tmp_path):
     run = load_run(baseline)
     assert run["cases"][0]["prompt_hash"] == "sha256:" + hashlib.sha256(b"Hello").hexdigest()
     assert run["cases"][0]["tokens"] == [1, 2]
+    assert run["schema_version"] == "1.1"
+    assert run["cases"][0]["finish_reason"] == "stop"
     assert "Hello" not in baseline.read_text()
     assert all(req["return_token_ids"] is True and req["temperature"] == 0 for req in requests)
 

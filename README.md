@@ -122,13 +122,17 @@ inferenceguard compare --reference reports/baseline.json \
 ```
 
 Collection sends non-streaming temperature-zero requests and records exact UTF-8
-prompt SHA-256 fingerprints, generated token IDs, and user-supplied model and
+prompt SHA-256 fingerprints, generated token IDs, finish reasons, and user-supplied model and
 tokenizer revisions. It does not retain prompts or collect log probabilities.
 Missing token IDs or failed requests cause an error with no new run written.
 Revisions must identify the actual deployed artifacts; the server does not
 verify these labels. Both runs need identical model, tokenizer, revision and
 sampling metadata for comparison. A matching run yields PASS; differing token
-IDs yield FAIL; incompatible metadata or case sets yield INCOMPATIBLE.
+IDs or finish reasons yield FAIL; incompatible metadata or case sets yield INCOMPATIBLE.
+Collected runs use schema 1.1. Existing 1.0 runs remain comparable to each other,
+but comparing a 1.0 run to a 1.1 run is INCOMPATIBLE because 1.0 lacks finish
+reasons. In 1.1, null finish reasons match each other but differ from a string;
+a matching reason does not prove successful completion.
 
 ## Real NVIDIA Tesla T4 verification
 
