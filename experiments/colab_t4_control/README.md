@@ -1,5 +1,7 @@
 # Single-GPU Colab T4 experiment
 
+See the [completed T4 experiment report](EXPERIMENT_REPORT.md) and its filtered, independently checkable evidence.
+
 This starts one vLLM server at a time on the same GPU: cache disabled; a fresh
 cache-enabled server for its cold and warm requests; then a second fresh
 cache-enabled server for a cold control. It uses the same validation and raw
