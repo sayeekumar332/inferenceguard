@@ -126,11 +126,11 @@ class _RejectRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def fetch_prefix_cache_metrics(
+def fetch_prefix_cache_metrics_text(
     base_url: str,
     timeout: float = 5.0,
-) -> dict[str, int]:
-    """Retrieve and validate prefix-cache metrics from a vLLM server.
+) -> str:
+    """Retrieve raw prefix-cache metrics text from a vLLM server.
 
     Only HTTP(S) base URLs are accepted.
     Redirects are rejected.
@@ -181,4 +181,9 @@ def fetch_prefix_cache_metrics(
     except UnicodeError as exc:
         raise ValueError("Metrics response is not UTF-8") from exc
 
-    return parse_prefix_cache_metrics(metrics_text)
+    return metrics_text
+
+
+def fetch_prefix_cache_metrics(base_url: str, timeout: float = 5.0) -> dict[str, int]:
+    """Retrieve and validate prefix-cache counters."""
+    return parse_prefix_cache_metrics(fetch_prefix_cache_metrics_text(base_url, timeout))
