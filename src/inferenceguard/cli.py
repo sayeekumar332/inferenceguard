@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from inferenceguard import prefix_cache_metrics
 from inferenceguard.cache_observation import CacheObservedClient
+from inferenceguard.collection import collect_run, load_cases
 from inferenceguard.core import (
     Policy,
     ValidationError,
@@ -55,6 +56,17 @@ def main(argv: list[str] | None = None) -> int:
         help="Record prefix-cache activity during repeated inference",
     )
 
+    collect = sub.add_parser("collect", help="Collect token evidence for offline comparison")
+    collect.add_argument("--endpoint", required=True)
+    collect.add_argument("--model", required=True)
+    collect.add_argument("--model-revision", required=True)
+    collect.add_argument("--tokenizer", required=True)
+    collect.add_argument("--tokenizer-revision", required=True)
+    collect.add_argument("--cases", required=True, type=Path)
+    collect.add_argument("--max-tokens", type=int, default=32)
+    collect.add_argument("--timeout-seconds", type=float, default=30.0)
+    collect.add_argument("--output", required=True, type=Path)
+
     p.add_argument("--reference", required=True, type=Path)
     p.add_argument("--candidate", required=True, type=Path)
     p.add_argument("--output", required=True, type=Path)
@@ -67,6 +79,30 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--logprob-tolerance", type=float, default=1e-3)
 
     args = parser.parse_args(argv)
+
+    if args.command == "collect":
+        try:
+            cases = load_cases(args.cases)
+            client = HttpInferenceClient(
+                args.endpoint, timeout_seconds=args.timeout_seconds, include_token_ids=True
+            )
+            run = collect_run(
+                client,
+                cases,
+                model=args.model,
+                model_revision=args.model_revision,
+                tokenizer=args.tokenizer,
+                tokenizer_revision=args.tokenizer_revision,
+                max_tokens=args.max_tokens,
+            )
+            encoded = json.dumps(run, ensure_ascii=False, separators=(",", ":")) + "\n"
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(encoded, encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            print(f"InferenceGuard error: {exc}", file=sys.stderr)
+            return 2
+        print(f"Collected {len(cases)} case(s); output={args.output}")
+        return 0
 
     if args.command == "repeat":
         try:

@@ -105,6 +105,31 @@ In token mode the HTTP adapter requests and parses supported token-ID responses;
 
 With `--observe-prefix-cache`, InferenceGuard also attempts to obtain cache-counter deltas from the server's Prometheus `/metrics` endpoint. Failure to read the metrics is recorded explicitly and does not silently change the inference comparison verdict.
 
+## Collect a live baseline
+
+Create a JSON array of cases with unique `id` and `prompt` strings (see
+[examples/prompts.json](examples/prompts.json)). Against a server that returns
+genuine generated token IDs:
+
+```bash
+inferenceguard collect --endpoint http://127.0.0.1:8000/v1/completions \
+  --model example-model --model-revision revision-1 \
+  --tokenizer example-tokenizer --tokenizer-revision revision-1 \
+  --cases examples/prompts.json --output reports/baseline.json
+# Repeat against the candidate server, saving reports/candidate.json.
+inferenceguard compare --reference reports/baseline.json \
+  --candidate reports/candidate.json --output reports/comparison.json
+```
+
+Collection sends non-streaming temperature-zero requests and records exact UTF-8
+prompt SHA-256 fingerprints, generated token IDs, and user-supplied model and
+tokenizer revisions. It does not retain prompts or collect log probabilities.
+Missing token IDs or failed requests cause an error with no new run written.
+Revisions must identify the actual deployed artifacts; the server does not
+verify these labels. Both runs need identical model, tokenizer, revision and
+sampling metadata for comparison. A matching run yields PASS; differing token
+IDs yield FAIL; incompatible metadata or case sets yield INCOMPATIBLE.
+
 ## Real NVIDIA Tesla T4 verification
 
 InferenceGuard has been exercised against an actual GPU-backed vLLM server. The **newer managed-server experiment** used:

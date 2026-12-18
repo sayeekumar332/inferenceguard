@@ -136,3 +136,16 @@ def test_finish_reason_regression_with_missing_baseline_tokens():
     assert result.verdict == "FAIL"
     assert result.mismatch_indices == (1,)
     assert result.error == "Token IDs unavailable for requests: [1]"
+
+
+def test_later_tokens_are_compared_when_first_response_lacks_ids():
+    result = run_tokens(observation("A"), observation("A", (10,)), observation("A", (20,)))
+    assert result.verdict == "FAIL"
+    assert result.mismatch_indices == (2,)
+    assert result.error == "Token IDs unavailable for requests: [1]"
+
+
+def test_matching_later_tokens_remain_inconclusive_when_first_response_lacks_ids():
+    result = run_tokens(observation("A"), observation("A", (10,)), observation("A", (10,)))
+    assert result.verdict == "INCONCLUSIVE"
+    assert result.mismatch_indices == ()

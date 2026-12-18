@@ -41,7 +41,8 @@ def run_repeatability(
 ) -> RepeatabilityResult:
     """Compare repeated requests using text or generated token IDs.
 
-    The first successful response is the baseline.
+    The first successful response is the baseline for text and finish reasons.
+    Token comparison uses the first response with available token IDs.
     Finish reasons must match exactly in both modes, including availability
     (None matches only None). Matching reasons do not certify successful completion.
     Observed mismatches take precedence over missing tokens or request failures.
@@ -58,6 +59,7 @@ def run_repeatability(
 
     observations: list[InferenceObservation] = []
     mismatches: list[int] = []
+    token_baseline: tuple[int, ...] | None = None
 
     for index in range(repeats):
         try:
@@ -83,13 +85,16 @@ def run_repeatability(
                 output_differs = observation.text != baseline.text
             else:
                 output_differs = (
-                    baseline.token_ids is not None
+                    token_baseline is not None
                     and observation.token_ids is not None
-                    and observation.token_ids != baseline.token_ids
+                    and observation.token_ids != token_baseline
                 )
 
             if output_differs or observation.finish_reason != baseline.finish_reason:
                 mismatches.append(index)
+
+        if token_baseline is None and observation.token_ids is not None:
+            token_baseline = observation.token_ids
 
         observations.append(observation)
 
