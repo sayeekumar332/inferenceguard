@@ -77,12 +77,15 @@ User-configured `/v1/completions` endpoint â†’ `HttpInferenceClient.generate` â†
                cache observations --------> JSON report
 ```
 
-## 4. Offline input contract (`schema_version: "1.0"`)
+## 4. Offline input contract (`schema_version: "1.0"` or `"1.1"`)
 
 A run has exactly `schema_version`, `metadata`, and `cases`.
 
 - Metadata includes nonempty model/tokenizer identifiers and revisions, plus a nonempty sampling object.
 - Cases have unique IDs, nonempty prompt fingerprints, up to 8,192 nonnegative token IDs each, and optional finite aligned log-probabilities.
+- Version 1.1 cases additionally require `finish_reason` (string or null). Exact differences fail comparison; matching nulls do not certify successful completion.
+- Version 1.0 remains supported against 1.0; mixed 1.0/1.1 comparisons are incompatible because finish-reason evidence differs.
+- The live `collect` command writes version 1.1 runs, including observed finish reasons.
 - Limits: 10,000 cases and an 8 MiB input file.
 - Prompt normalization and hashing policy belong to the evidence collector; a prompt hash does not attest to the collector's trustworthiness.
 - Experiment-specific T4 JSON is **not** automatically compatible with the offline input schema without conversion.

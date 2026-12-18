@@ -56,8 +56,8 @@ def _require_str(obj: dict[str, Any], key: str, context: str) -> str:
 def validate_run(data: Any) -> None:
     if not isinstance(data, dict) or set(data) != {"schema_version", "metadata", "cases"}:
         raise ValidationError("Expected schema_version, metadata and cases only")
-    if data["schema_version"] != "1.0":
-        raise ValidationError("Unsupported schema_version (expected 1.0)")
+    if data["schema_version"] not in ("1.0", "1.1"):
+        raise ValidationError("Unsupported schema_version (expected 1.0 or 1.1)")
     meta = data["metadata"]
     if not isinstance(meta, dict):
         raise ValidationError("metadata must be an object")
@@ -80,8 +80,15 @@ def validate_run(data: Any) -> None:
     seen = set()
     for idx, item in enumerate(cases):
         ctx = f"cases[{idx}]"
-        if not isinstance(item, dict) or set(item) != {"id", "prompt_hash", "tokens", "logprobs"}:
-            raise ValidationError(f"{ctx}: expected id, prompt_hash, tokens, logprobs")
+        expected = {"id", "prompt_hash", "tokens", "logprobs"}
+        if data["schema_version"] == "1.1":
+            expected.add("finish_reason")
+        if not isinstance(item, dict) or set(item) != expected:
+            raise ValidationError(f"{ctx}: expected fields {sorted(expected)}")
+        if data["schema_version"] == "1.1":
+            reason = item["finish_reason"]
+            if reason is not None and not isinstance(reason, str):
+                raise ValidationError(f"{ctx}.finish_reason must be a string or null")
         cid = _require_str(item, "id", ctx)
         _require_str(item, "prompt_hash", ctx)
         if cid in seen:
@@ -112,6 +119,13 @@ def compare_runs(
     """Compare aligned observations, failing closed on incompatible metadata."""
     validate_run(reference)
     validate_run(candidate)
+    if reference["schema_version"] != candidate["schema_version"]:
+        return _result(
+            "INCOMPATIBLE",
+            [],
+            ["Run schema versions differ; finish-reason evidence differs"],
+            policy,
+        )
     keys = ("model_id", "model_revision", "tokenizer_id", "tokenizer_revision", "sampling")
     mismatched = [
         key for key in keys if reference["metadata"].get(key) != candidate["metadata"].get(key)
@@ -130,6 +144,8 @@ def compare_runs(
             failures.append("Prompt fingerprint differs")
         if policy.require_token_identity and a["tokens"] != b["tokens"]:
             failures.append("Generated token IDs differ")
+        if reference["schema_version"] == "1.1" and a["finish_reason"] != b["finish_reason"]:
+            failures.append("Finish reason differs")
         if (a["logprobs"] is None) != (b["logprobs"] is None):
             failures.append("Log-probability availability differs")
         elif a["logprobs"] is not None:

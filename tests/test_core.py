@@ -116,3 +116,59 @@ def test_nan_json_rejected(tmp_path):
     bad.write_text('{"value": NaN}')
     with pytest.raises(ValidationError):
         load_run(bad)
+
+
+def version_11(reason):
+    run = sample()
+    run["schema_version"] = "1.1"
+    run["cases"][0]["finish_reason"] = reason
+    return run
+
+
+@pytest.mark.parametrize(
+    ("reference_reason", "candidate_reason", "verdict"),
+    [
+        ("stop", "stop", "PASS"),
+        ("stop", "length", "FAIL"),
+        (None, None, "PASS"),
+        (None, "stop", "FAIL"),
+        ("length", "length", "PASS"),
+    ],
+)
+def test_finish_reason_comparison(reference_reason, candidate_reason, verdict):
+    report = compare_runs(version_11(reference_reason), version_11(candidate_reason), Policy())
+    assert report["verdict"] == verdict
+    if verdict == "FAIL":
+        assert "Finish reason differs" in report["cases"][0]["reasons"]
+
+
+def test_mixed_schema_versions_are_incompatible():
+    assert compare_runs(sample(), version_11("stop"), Policy())["verdict"] == "INCOMPATIBLE"
+    assert compare_runs(version_11("stop"), sample(), Policy())["verdict"] == "INCOMPATIBLE"
+
+
+@pytest.mark.parametrize("reason", [True, 1, [], {}])
+def test_invalid_finish_reason_is_rejected(reason):
+    with pytest.raises(ValidationError):
+        compare_runs(version_11(reason), version_11("stop"), Policy())
+
+
+def test_missing_finish_reason_is_rejected():
+    run = version_11("stop")
+    del run["cases"][0]["finish_reason"]
+    with pytest.raises(ValidationError):
+        compare_runs(run, version_11("stop"), Policy())
+
+
+def test_cli_finish_reason_mismatch_and_mixed_versions(tmp_path):
+    reference = version_11("stop")
+    candidate = version_11("length")
+    a, b, report = (tmp_path / name for name in ("a.json", "b.json", "report.json"))
+    a.write_text(json.dumps(reference))
+    b.write_text(json.dumps(candidate))
+    args = ["compare", "--reference", str(a), "--candidate", str(b), "--output", str(report)]
+    assert main(args) == 1
+    assert "Finish reason differs" in json.loads(report.read_text())["cases"][0]["reasons"]
+    b.write_text(json.dumps(sample()))
+    assert main(args) == 2
+    assert json.loads(report.read_text())["verdict"] == "INCOMPATIBLE"

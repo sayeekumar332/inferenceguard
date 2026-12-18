@@ -66,10 +66,16 @@ def collect_run(
     ):
         raise ValidationError("max_tokens must be between 1 and 8192")
     placeholder = {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "metadata": metadata,
         "cases": [
-            {"id": case["id"], "prompt_hash": "pending", "tokens": [], "logprobs": None}
+            {
+                "id": case["id"],
+                "prompt_hash": "pending",
+                "tokens": [],
+                "logprobs": None,
+                "finish_reason": None,
+            }
             for case in cases
         ],
     }
@@ -91,9 +97,10 @@ def collect_run(
                 "prompt_hash": "sha256:" + digest,
                 "tokens": list(observation.token_ids),
                 "logprobs": None,
+                "finish_reason": observation.finish_reason,
             }
         )
-    run = {"schema_version": "1.0", "metadata": metadata, "cases": results}
+    run = {"schema_version": "1.1", "metadata": metadata, "cases": results}
     validate_run(run)
     if len(json.dumps(run, ensure_ascii=False).encode("utf-8")) > MAX_INPUT_BYTES:
         raise ValidationError("Collected run exceeds the 8 MiB comparison input limit")
