@@ -37,7 +37,8 @@ Documentation = "https://github.com/sayeekumar332/inferenceguard/tree/main/docs"
 Issues = "https://github.com/sayeekumar332/inferenceguard/issues"
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10", "ruff>=0.9,<1", "build>=1,<2", "pip-audit>=2,<3"]
+service = ["fastapi>=0.115,<1", "pydantic>=2,<3", "uvicorn>=0.30,<1"]
+dev = ["pytest>=8,<10", "ruff>=0.9,<1", "build>=1,<2", "pip-audit>=2,<3", "httpx>=0.27,<1"]
 
 [project.scripts]
 inferenceguard = "inferenceguard.cli:main"

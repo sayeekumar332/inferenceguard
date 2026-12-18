@@ -183,6 +183,17 @@ InferenceGuard is an **independent verification layer** for inference outputs an
 
 Future validation priorities include additional model/backend compatibility, high-concurrency and distributed workloads, and cross-GPU repeatability. Token-ID checks require genuine server-provided IDs; missing cache measurements must be treated as unavailable, not as zero reuse. The observed 66.31% cache-hit ratio is a measured token-counter ratio, not a measured speedup or cost saving. Temperature-zero matching on the tested workloads does not establish universal determinism.
 
+## Evaluation service
+
+Install the optional service dependencies with `pip install '.[service]'` and start the
+service with `uvicorn inferenceguard.service:app --host 127.0.0.1 --port 8000`.
+`GET /health` checks availability. `POST /evaluate` accepts JSON containing `reference`
+and `candidate` run objects and an optional `policy` with `logprob_abs_tolerance` and
+`require_token_identity`. It returns the existing comparison result, including PASS,
+FAIL, or INCOMPATIBLE verdicts. Invalid input returns HTTP 422. Interactive API
+documentation is available at `/docs`.
+
+
 ## Documentation
 
 - [Architecture and specification](docs/architecture.md)
