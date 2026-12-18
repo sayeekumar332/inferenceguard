@@ -92,3 +92,79 @@ def test_active_listener_is_not_reused():
         listener.listen()
         with pytest.raises(RuntimeError, match="still in use"):
             sequential.wait_for_port(listener.getsockname()[1], timeout=0)
+
+
+@pytest.mark.parametrize(("enabled", "expected"), [(False, "0"), (True, "1")])
+def test_requested_batch_mode_is_passed_to_server(monkeypatch, tmp_path, enabled, expected):
+    captured = {}
+
+    class FakeProcess:
+        pid = 42
+
+        def poll(self):
+            return None
+
+    class Response:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    def popen(command, **kwargs):
+        captured.update(kwargs)
+        return FakeProcess()
+
+    monkeypatch.setenv("VLLM_BATCH_INVARIANT", "1" if not enabled else "0")
+    monkeypatch.setattr(sequential, "wait_for_port", lambda: None)
+    monkeypatch.setattr(sequential.subprocess, "Popen", popen)
+    monkeypatch.setattr(sequential.urllib.request, "urlopen", lambda *args, **kwargs: Response())
+    manager = sequential.Servers(tmp_path, batch_invariant=enabled)
+    manager.before("cold_a")
+    assert captured["env"]["VLLM_BATCH_INVARIANT"] == expected
+    assert manager.recorded_environment["VLLM_BATCH_INVARIANT"] == expected
+    manager.log.close()
+
+
+@pytest.mark.parametrize(("mode", "expected"), [("off", "0"), ("on", "1")])
+def test_run_records_mode_on_success(monkeypatch, tmp_path, mode, expected):
+    import json
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(sequential.shutil, "which", lambda name: "/usr/bin/nvidia-smi")
+    monkeypatch.setattr(sequential, "version", lambda name: f"{name}-test")
+    monkeypatch.setattr(
+        sequential.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(stdout="GPU info")
+    )
+
+    def run(*args, **kwargs):
+        return {"verdict": "PASS", "environment": kwargs["metadata"], "limitations": []}
+
+    monkeypatch.setattr(sequential, "run_experiment", run)
+    output = tmp_path / "evidence"
+    assert sequential.main(["--output-dir", str(output), "--batch-invariant", mode]) == 0
+    report = json.loads((output / "report.json").read_text())
+    environment = report["environment"]
+    assert environment["batch_invariant_requested"] == mode
+    assert environment["server_environment"]["VLLM_BATCH_INVARIANT"] == expected
+    assert environment["vllm_version"] == "vllm-test"
+    assert environment["torch_version"] == "torch-test"
+    assert environment["model_revision"] == sequential.REVISION
+
+
+def test_failure_retains_requested_mode(monkeypatch, tmp_path):
+    import json
+
+    monkeypatch.setattr(sequential.shutil, "which", lambda name: None)
+    output = tmp_path / "failure"
+    assert sequential.main(["--output-dir", str(output), "--batch-invariant", "on"]) == 2
+    failure = json.loads((output / "failure.json").read_text())
+    assert failure["environment"]["batch_invariant_requested"] == "on"
+    assert failure["environment"]["server_environment"]["VLLM_BATCH_INVARIANT"] == "1"
+
+
+def test_invalid_batch_mode_rejected(tmp_path):
+    with pytest.raises(SystemExit):
+        sequential.main(["--output-dir", str(tmp_path / "result"), "--batch-invariant", "maybe"])
