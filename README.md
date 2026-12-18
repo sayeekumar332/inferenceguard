@@ -24,7 +24,7 @@ It helps inference engineers compare compatible inference runs across serving co
 | Evidence | Machine-readable JSON reports; optional offline HTML report |
 | Customer demonstrations | Three locally reproducible scenarios using simulated HTTP completion responses |
 | Hardware verification | Real NVIDIA Tesla T4 / vLLM experiments with archived evidence |
-| Automated quality checks | **170 tests passed** on the completed P5.2 milestone; Ruff lint and formatting; GitHub Actions CI |
+| Automated quality checks | Automated tests, Ruff lint and formatting, and GitHub Actions CI |
 
 ### Interpretation of outcomes
 
@@ -219,7 +219,7 @@ The regression example **intentionally exits with code 1**. For prerequisites, e
 
 ## Verification and development
 
-As of the merged P5.2 milestone, **170 automated tests passed**, along with `ruff check .` and `ruff format --check .`. Development uses feature branches, pull requests, protected `main`, GitHub Actions, and incremental test-driven verification.
+Development uses automated tests, Ruff lint and formatting checks, feature branches, pull requests, protected `main`, and GitHub Actions.
 
 ```bash
 python -m ruff check .
