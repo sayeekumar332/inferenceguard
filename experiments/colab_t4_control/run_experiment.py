@@ -13,7 +13,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from experiments.cache_control.run_experiment import run_experiment
@@ -46,12 +46,20 @@ def wait_for_port(port: int = 8000, timeout: float = 30) -> None:
 class Servers:
     """Own at most one server process group, preserving per-start logs."""
 
-    def __init__(self, output: Path, timeout: int = 600):
+    def __init__(self, output: Path, timeout: int = 600, *, batch_invariant: bool = False):
         self.output = output
         self.timeout = timeout
         self.process = None
         self.log = None
         self.commands = []
+        if not isinstance(batch_invariant, bool):
+            raise ValueError("batch_invariant must be a boolean")
+        self.server_environment = os.environ.copy()
+        self.server_environment["VLLM_BATCH_INVARIANT"] = "1" if batch_invariant else "0"
+        self.recorded_environment = {
+            key: self.server_environment.get(key)
+            for key in ("VLLM_BATCH_INVARIANT", "VLLM_ATTENTION_BACKEND", "CUDA_VISIBLE_DEVICES")
+        }
 
     def close(self):
         if self.process is not None:
@@ -102,7 +110,11 @@ class Servers:
         self.commands.append(command)
         self.log = (self.output / f"{label}.log").open("w", encoding="utf-8")
         self.process = subprocess.Popen(  # noqa: S603
-            command, stdout=self.log, stderr=subprocess.STDOUT, start_new_session=True
+            command,
+            stdout=self.log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            env=self.server_environment,
         )
         deadline = time.monotonic() + self.timeout
         while time.monotonic() < deadline:
@@ -122,30 +134,46 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--logprob-tolerance", type=float, default=0.001)
+    parser.add_argument(
+        "--batch-invariant",
+        choices=("on", "off"),
+        default="off",
+        help="Set VLLM_BATCH_INVARIANT explicitly for all server processes",
+    )
     args = parser.parse_args(argv)
     args.output_dir.mkdir(parents=True, exist_ok=False)
-    servers = Servers(args.output_dir)
+    servers = Servers(args.output_dir, batch_invariant=args.batch_invariant == "on")
+    metadata = {
+        "model": MODEL,
+        "model_revision": REVISION,
+        "tokenizer_revision": REVISION,
+        "batch_invariant_requested": args.batch_invariant,
+        "server_environment": servers.recorded_environment,
+        "generation_config": "Server/model default; inspect server logs",
+        "request_parameters_not_explicitly_set": ["seed", "top_p", "top_k"],
+        "controls": "sequential fresh servers on one loopback endpoint",
+        "python_version": sys.version,
+    }
     try:
         smi = shutil.which("nvidia-smi")
         if smi is None:
             raise RuntimeError("nvidia-smi not found; select a GPU runtime")
-        metadata = {
-            "model_revision": REVISION,
-            "tokenizer_revision": REVISION,
-            "vllm_version": version("vllm"),
-            "python_version": sys.version,
-            "controls": "sequential fresh servers on one loopback endpoint",
-            "gpu_and_driver": subprocess.run(  # noqa: S603, S607
-                [
-                    smi,
-                    "--query-gpu=name,uuid,driver_version,memory.total",
-                    "--format=csv,noheader",
-                ],
-                check=True,
-                text=True,
-                capture_output=True,
-            ).stdout.strip(),
-        }
+        metadata.update(
+            {
+                "vllm_version": version("vllm"),
+                "torch_version": version("torch"),
+                "gpu_and_driver": subprocess.run(  # noqa: S603, S607
+                    [
+                        smi,
+                        "--query-gpu=name,uuid,driver_version,memory.total",
+                        "--format=csv,noheader",
+                    ],
+                    check=True,
+                    text=True,
+                    capture_output=True,
+                ).stdout.strip(),
+            }
+        )
         report = run_experiment(
             dict.fromkeys(("disabled", "enabled_a", "enabled_b"), ENDPOINT),
             model=MODEL,
@@ -159,20 +187,29 @@ def main(argv=None):
         )
         report["environment"]["server_commands"] = servers.commands
         report["limitations"].append(
-            "Controls run sequentially across fresh processes, not concurrently."
+            "Controls run sequentially across fresh processes, not concurrently. "
+            "The requested batch-invariant setting is recorded but not independently verified; "
+            "inspect server logs for backend support and effective configuration."
         )
         (args.output_dir / "report.json").write_text(
             json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8"
         )
         print(f"{report['verdict']}: report={args.output_dir / 'report.json'}")
         return {"PASS": 0, "FAIL": 1, "INCONCLUSIVE": 2}[report["verdict"]]
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        subprocess.SubprocessError,
+        PackageNotFoundError,
+    ) as exc:
         (args.output_dir / "failure.json").write_text(
             json.dumps(
                 {
                     "error_type": type(exc).__name__,
                     "message": str(exc),
                     "server_commands": servers.commands,
+                    "environment": metadata,
                 },
                 indent=2,
             )
