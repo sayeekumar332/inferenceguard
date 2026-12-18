@@ -38,6 +38,7 @@ def run_experiment(
     metadata,
     include_logprobs=False,
     logprob_tolerance=1e-3,
+    _before_request=None,
 ):
     """Collect observations. Cache state and isolation are operator assertions."""
     if (
@@ -52,15 +53,27 @@ def run_experiment(
         name: HttpInferenceClient(url, timeout_seconds=timeout, include_token_ids=True, **options)
         for name, url in endpoints.items()
     }
-    if len({origin(url) for url in endpoints.values()}) != 3:
+    if _before_request is None and len({origin(url) for url in endpoints.values()}) != 3:
         raise ValueError("Use three distinct server origins for the three controls")
     observations = []
-    for label, server in (
-        ("disabled", "disabled"),
-        ("cold_a", "enabled_a"),
-        ("cold_b", "enabled_b"),
-        ("warm_a", "enabled_a"),
-    ):
+    sequence = (
+        (
+            ("disabled", "disabled"),
+            ("cold_a", "enabled_a"),
+            ("warm_a", "enabled_a"),
+            ("cold_b", "enabled_b"),
+        )
+        if _before_request is not None
+        else (
+            ("disabled", "disabled"),
+            ("cold_a", "enabled_a"),
+            ("cold_b", "enabled_b"),
+            ("warm_a", "enabled_a"),
+        )
+    )
+    for label, server in sequence:
+        if _before_request is not None:
+            _before_request(label)
         entry = {
             "label": label,
             "server": server,
