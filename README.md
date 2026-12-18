@@ -140,6 +140,10 @@ but comparing a 1.0 run to a 1.1 run is INCOMPATIBLE because 1.0 lacks finish
 reasons. In 1.1, null finish reasons match each other but differ from a string;
 a matching reason does not prove successful completion.
 
+## LangChain integration
+
+An optional [LangChain response verification adapter](examples/langchain_demo/README.md) compares plain-text AIMessage responses and, when requested, finish reasons. It reports token-ID and log-probability checks as unavailable rather than inferring provider-specific evidence. The local demo requires no model or GPU.
+
 ## Controlled cache experiment
 
 The [cache-control experiment guide](experiments/cache_control/README.md) describes how to compare independently cold, warm, and cache-disabled servers while retaining raw metrics and explicit evidence limitations.
