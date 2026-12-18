@@ -6,7 +6,7 @@
 
 InferenceGuard is an open-source Python verification tool for detecting inference-output regressions, evaluating repeatability, and producing inspectable engineering evidence. It provides **offline reference-versus-candidate comparison**, **live HTTP completion checks**, **generated token-ID verification**, and **optional vLLM prefix-cache observability**.
 
-It helps inference engineers compare outputs across model versions and serving configurations, pinpoint divergent requests, and retain evidence they can review or use in CI. Its focus is repeatable, measurable verification of inference behavior.
+It helps inference engineers compare compatible inference runs across serving configurations, pinpoint divergent requests, and retain evidence they can review or use in CI. Offline comparisons currently require matching model and tokenizer revisions. Its focus is repeatable, measurable verification of inference behavior.
 
 ## What is implemented
 
@@ -14,11 +14,13 @@ It helps inference engineers compare outputs across model versions and serving c
 |---|---|
 | Offline differential verification | Reference/candidate schema and metadata validation; aligned cases; prompt fingerprints |
 | Token-level comparison | Generated token-ID identity and mismatch detection |
-| Log-probability comparison | Optional per-token comparison with configurable absolute tolerance |
+| Log-probability comparison | Optional sampled-token log-probability collection and comparison with configurable absolute tolerance |
 | Live HTTP repeatability | Sequential repeated calls to OpenAI-compatible `/v1/completions` endpoints |
 | Response comparison modes | `text` or `tokens`; finish-reason equality in both modes; genuine token IDs required for token comparison |
 | Regression verdict preservation | Observed mismatches remain `FAIL` if later requests fail or token evidence is missing |
 | Prefix-cache observability | Optional `--observe-prefix-cache`, reading vLLM Prometheus `/metrics` counters around requests |
+| Controlled cache investigation | Cache-disabled, independently cold, and warm comparisons with token IDs, sampled-token log probabilities, and raw cache-counter snapshots |
+| Batch-invariant control | Sequential runner explicitly selects and records the requested vLLM batch-invariant mode; hardware and backend support must be verified |
 | Evidence | Machine-readable JSON reports; optional offline HTML report |
 | Customer demonstrations | Three locally reproducible scenarios using simulated HTTP completion responses |
 | Hardware verification | Real NVIDIA Tesla T4 / vLLM experiments with archived evidence |
@@ -142,9 +144,17 @@ a matching reason does not prove successful completion.
 
 The [cache-control experiment guide](experiments/cache_control/README.md) describes how to compare independently cold, warm, and cache-disabled servers while retaining raw metrics and explicit evidence limitations.
 
-## Real NVIDIA Tesla T4 verification
+## T4 cold-versus-warm numerical investigation
 
-InferenceGuard has been exercised against an actual GPU-backed vLLM server. The **newer managed-server experiment** used:
+Two controlled runs on the same Google Colab Tesla T4 used vLLM `0.33.0`, Qwen3-0.6B, FP16, and temperature zero. Each run compared cache-disabled, independently cold, and warm requests. All four responses per run had identical 24-token sequences and matching finish reasons. Cold-versus-cold sampled-token log probabilities matched exactly; cold-versus-warm values differed by a maximum absolute **0.008487701416015625**, above the configured `0.001` tolerance. Both cold requests recorded 0 cache-hit tokens; the warm request recorded **368 hits out of 370 queried tokens**. The same observations were recorded in the second run.
+
+The `FAIL` verdict reflects the chosen numerical comparison policy; it does not indicate a server crash. These are two trials in one Colab session on the same T4, not independent hardware validation. Sampled-token log probabilities do not cover all vocabulary logits, and the measurements do not establish root cause or reproduce the upstream H100 token-output mismatch. See the [T4 experiment report](experiments/colab_t4_control/EXPERIMENT_REPORT.md) and its filtered metric evidence.
+
+The [single-GPU experiment guide](experiments/colab_t4_control/README.md) describes the sequential runner and `--batch-invariant on|off` control. The requested setting is recorded but must be verified in server logs; batch-invariant mode requires supported hardware and vLLM versions. No batch-invariant H100 result is claimed.
+
+## Earlier NVIDIA Tesla T4 verification
+
+InferenceGuard has been exercised against an actual GPU-backed vLLM server. A separate managed-server experiment used:
 
 | Parameter | Recorded value |
 |---|---|
@@ -170,7 +180,7 @@ All three calls completed and returned **identical generated token-ID sequences*
 
 The experiment report describes setup, managed server lifecycle, source evidence, validation, diagnostics, and limitations. The recorded counters were independently checked for internal consistency; raw before-and-after Prometheus metric snapshots were not retained.
 
-**Primary evidence:** [vLLM 0.33.0 / Tesla T4 experiment report](experiments/vllm_cache_observability_t4/T4_EXPERIMENT_REPORT.md).
+**Evidence for this separate run:** [vLLM 0.33.0 / Tesla T4 experiment report](experiments/vllm_cache_observability_t4/T4_EXPERIMENT_REPORT.md).
 
 **Earlier case study:** [Tesla T4 cache-enabled and cache-disabled comparison](experiments/t4_qwen3_0_6b/README.md) documents a distinct controlled experiment, including cache-on/cache-off output comparison. Do not conflate the measurements from these separate runs.
 
@@ -236,6 +246,8 @@ documentation is available at `/docs`.
 - [Architecture and specification](docs/architecture.md)
 - [Threat model and verification boundaries](docs/threat-model.md)
 - [GitHub repository governance](docs/github-governance.md)
+- [Controlled T4 cold/warm numerical investigation](experiments/colab_t4_control/EXPERIMENT_REPORT.md)
+- [Single-GPU runner and batch-invariant control](experiments/colab_t4_control/README.md)
 - [Managed-server NVIDIA Tesla T4 experiment](experiments/vllm_cache_observability_t4/T4_EXPERIMENT_REPORT.md)
 - [Earlier Tesla T4 experiment](experiments/t4_qwen3_0_6b/README.md)
 - [Customer demonstrations](demos/customer_demo/README.md)
